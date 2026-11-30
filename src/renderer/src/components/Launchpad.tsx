@@ -42,6 +42,7 @@ interface ContextMenuState {
 
 interface TooltipState {
   label: string
+  detail?: string
   x: number
   y: number
   side: 'left' | 'right'
@@ -180,11 +181,12 @@ export const Launchpad: React.FC<LaunchpadProps> = ({
   }
 
   // Shows the tooltip next to a rail button, on the side facing the screen centre
-  const showTooltip = (e: React.MouseEvent<HTMLElement>, label: string): void => {
+  const showTooltip = (e: React.SyntheticEvent<HTMLElement>, label: string, detail?: string): void => {
     const rect = e.currentTarget.getBoundingClientRect()
     const side = position === 'right' ? 'left' : 'right'
     setTooltip({
       label,
+      detail,
       side,
       x: side === 'left' ? rect.left - 8 : rect.right + 8,
       y: rect.top + rect.height / 2
@@ -354,96 +356,92 @@ export const Launchpad: React.FC<LaunchpadProps> = ({
     )
   }
 
-  // VERTICAL RAIL (Left or Right): a column of small canvas previews that widens on hover to show the names
+  // VERTICAL RAIL (Left or Right): a fixed column of canvas minimaps; names live in the hover tooltip
   return (
     <>
-      {/* Fixed slot: the rail widens over the workspace instead of pushing it, so terminals never reflow */}
       {/* z-[45]: above the canvas toolbars and minimap (z-40), below modals (z-50) */}
-      <div
+      <aside
+        aria-label="Workspaces"
         style={{ height: `${railHeight}px`, zoom: 'var(--island-scale)' } as React.CSSProperties}
-        className="relative w-11 shrink-0 self-center z-[45]"
+        className="island hud relative w-11 shrink-0 self-center z-[45] py-2 flex flex-col items-center gap-1.5 select-none"
       >
-        <aside
-          aria-label="Workspaces"
-          className={`island hud absolute inset-y-0 ${
-            position === 'right' ? 'right-0' : 'left-0'
-          } w-11 hover:w-48 has-[:focus-visible]:w-48 transition-[width] duration-150 overflow-hidden py-2 px-1.5 flex flex-col gap-1.5 select-none`}
+        <div
+          onScroll={() => setTooltip(null)}
+          className="flex-1 min-h-0 w-full flex flex-col items-center gap-1.5 overflow-y-auto no-scrollbar"
         >
-          <div className="flex-1 min-h-0 w-full flex flex-col items-center gap-1.5 overflow-y-auto no-scrollbar">
-            {workspaces.map((ws, idx) => {
-              const isActive = ws.id === activeWorkspaceId
-              const isRunning = runningWorkspaceIds.includes(ws.id)
-              const codeFormatted = ws.code
-                ? ws.code.padStart(2, '0')
-                : (idx + 1).toString().padStart(2, '0')
+          {workspaces.map((ws, idx) => {
+            const isActive = ws.id === activeWorkspaceId
+            const isRunning = runningWorkspaceIds.includes(ws.id)
+            const needsAttention = attentionWorkspaceIds.includes(ws.id)
+            const isWorking = !needsAttention && workingWorkspaceIds.includes(ws.id)
+            const codeFormatted = ws.code
+              ? ws.code.padStart(2, '0')
+              : (idx + 1).toString().padStart(2, '0')
+            const detail = [
+              `[${codeFormatted}]`,
+              shortcut(idx),
+              isRunning ? 'activo' : '',
+              agentLabel(ws.id).replace(' · ', '')
+            ]
+              .filter(Boolean)
+              .join(' · ')
 
-              return (
-                <button
-                  key={ws.id}
-                  type="button"
-                  onClick={() => onSelectWorkspace(ws.id)}
-                  onContextMenu={(e) => handleTabContextMenu(e, ws)}
-                  title={`${ws.name} [${codeFormatted}]${agentLabel(ws.id)}`}
-                  className={`group shrink-0 rounded-control border flex items-center transition-colors duration-150 ${
-                    isActive
-                      ? 'bg-white/10 border-white/25 text-zinc-100'
-                      : 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectWorkspace(ws.id)}
-                    aria-current={isActive ? 'true' : undefined}
-                    className="flex-1 min-w-0 flex items-center p-0.5 cursor-pointer"
-                  >
-                    <span className="relative shrink-0">
-                      <WorkspacePreview
-                        cards={ws.canvasCards}
-                        width={30}
-                        height={30}
-                        className={workingWorkspaceIds.includes(ws.id) ? 'ring-1 ring-signal/70 animate-pulse' : ''}
-                      />
-                      {attentionWorkspaceIds.includes(ws.id) ? (
-                        <BellRing size={11} className="absolute top-0.5 left-0.5 text-signal" />
-                      ) : workingWorkspaceIds.includes(ws.id) ? (
-                        <Loader2 size={11} className="absolute top-0.5 left-0.5 animate-spin" />
-                      ) : null}
-                      {isRunning && (
-                        <span className="absolute bottom-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-signal shadow-[0_0_6px_rgb(var(--signal-rgb)/0.9)]" />
-                      )}
-                      {pendingChangesWorkspaceIds?.includes(ws.id) && (
-                        <span className="absolute bottom-0.5 left-0.5 w-1.5 h-1.5 rounded-full bg-signal-soft" />
-                      )}
-                    </span>
-                    <span className="flex-1 min-w-0 truncate text-left text-xs pl-2">{ws.name}</span>
-                  </button>
-                  {shortcut(idx) && (
-                    <span className="shrink-0 px-1 text-[11px] font-mono tabular-nums text-zinc-500 group-hover:hidden group-has-[:focus-visible]:hidden">
-                      {shortcut(idx)}
-                    </span>
-                  )}
-                  {pendingChangesWorkspaceIds?.includes(ws.id) && (
-                    <span className="absolute bottom-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-signal-soft" />
-                  )}
-                </button>
-              )
-            })}
-          </div>
+            return (
+              <button
+                key={ws.id}
+                type="button"
+                aria-label={ws.name}
+                aria-current={isActive ? 'true' : undefined}
+                onClick={() => onSelectWorkspace(ws.id)}
+                onContextMenu={(e) => {
+                  setTooltip(null)
+                  handleTabContextMenu(e, ws)
+                }}
+                onMouseEnter={(e) => showTooltip(e, ws.name, detail)}
+                onMouseLeave={() => setTooltip(null)}
+                onFocus={(e) => showTooltip(e, ws.name, detail)}
+                onBlur={() => setTooltip(null)}
+                className={`relative shrink-0 p-px rounded-control border cursor-pointer transition-colors duration-150 ${
+                  isActive
+                    ? 'border-white/40 bg-white/10'
+                    : 'border-transparent opacity-70 hover:opacity-100 hover:border-white/20'
+                }`}
+              >
+                <WorkspacePreview
+                  cards={ws.canvasCards}
+                  width={28}
+                  height={28}
+                  className={isWorking ? 'ring-1 ring-signal/70 animate-pulse' : ''}
+                />
+                {needsAttention ? (
+                  <BellRing size={10} className="absolute top-0.5 left-0.5 text-signal" />
+                ) : isWorking ? (
+                  <Loader2 size={10} className="absolute top-0.5 left-0.5 text-zinc-200 animate-spin" />
+                ) : null}
+                {isRunning && (
+                  <span className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full bg-signal shadow-[0_0_6px_rgb(var(--signal-rgb)/0.9)]" />
+                )}
+                {pendingChangesWorkspaceIds?.includes(ws.id) && (
+                  <span className="absolute bottom-1 left-1 w-1.5 h-1.5 rounded-full bg-signal-soft" />
+                )}
+              </button>
+            )
+          })}
+        </div>
 
-          <button
-            type="button"
-            onClick={onNewWorkspace}
-            onMouseEnter={(e) => showTooltip(e, 'Nuevo workspace')}
-            onMouseLeave={() => setTooltip(null)}
-            className="group w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            <span className="w-8 h-full shrink-0 flex items-center justify-center">
-              <Plus size={13} />
-            </span>
-            <span className="flex-1 min-w-0 truncate text-left text-xs pl-1">Nuevo workspace</span>
-          </button>
-        </aside>
-      </div>
+        <button
+          type="button"
+          aria-label="Nuevo workspace"
+          onClick={onNewWorkspace}
+          onMouseEnter={(e) => showTooltip(e, 'Nuevo workspace')}
+          onMouseLeave={() => setTooltip(null)}
+          onFocus={(e) => showTooltip(e, 'Nuevo workspace')}
+          onBlur={() => setTooltip(null)}
+          className="w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors cursor-pointer"
+        >
+          <Plus size={13} />
+        </button>
+      </aside>
 
       {tooltip &&
         createPortal(
@@ -458,7 +456,10 @@ export const Launchpad: React.FC<LaunchpadProps> = ({
             }}
             className="pointer-events-none whitespace-nowrap rounded-button bg-void border border-zinc-700/80 px-2 py-1 text-[11px] text-zinc-100 select-none"
           >
-            {tooltip.label}
+            <div className="font-medium">{tooltip.label}</div>
+            {tooltip.detail && (
+              <div className="font-mono tabular-nums text-[10px] text-zinc-500">{tooltip.detail}</div>
+            )}
           </div>,
           document.body
         )}
